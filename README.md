@@ -180,12 +180,43 @@ streamlit run app.py
 
 ```
 .
-├─ app.py                # Streamlit app (UI + logic)
-├─ requirements.txt      # Python dependencies
-├─ .streamlit/
-│  └─ secrets.toml       # API keys (local only)
-└─ README.md             # This guide
+├─ app.py                          # Entry point (streamlit run app.py)
+├─ hireflow/                       # Core package — explain this in interviews
+│  ├─ config.py                    # API keys & OpenAI client
+│  ├─ models.py                    # ScoreBreakdown, ProcessingOptions dataclasses
+│  ├─ resume_parser.py             # PDF / DOCX / TXT ingestion
+│  ├─ email_extractor.py           # Regex email recovery from PDF artifacts
+│  ├─ pipeline.py                  # Orchestrates the full scoring flow
+│  ├─ scoring/
+│  │  ├─ ats.py                    # Rule-based ATS (keyword + bigram overlap)
+│  │  └─ project.py                # Portfolio scoring (GitHub, frameworks, demos)
+│  ├─ llm/
+│  │  ├─ prompts.py                # All LLM prompts in one place
+│  │  └─ client.py                 # OpenAI calls (score + email generation)
+│  ├─ integrations/
+│  │  ├─ github.py                 # Live repo stars/forks
+│  │  └─ brevo.py                  # Transactional email API
+│  └─ ui/
+│     ├─ app.py                    # Streamlit layout
+│     ├─ sidebar.py                # Settings & HR forms
+│     └─ results.py                # Results table, cutoff, email send
+├─ requirements.txt
+├─ .env.example
+└─ README.md
 ```
+
+### Architecture (for interviews)
+
+```
+Upload → resume_parser → pipeline
+                              ├─ email_extractor (deterministic contact info)
+                              ├─ scoring/ats (fast, explainable)
+                              ├─ scoring/project (evidence-based)
+                              ├─ llm/client (semantic fit + optional LLM scores)
+                              └─ ScoreBreakdown → UI → Brevo emails
+```
+
+**Hybrid scoring rationale:** rule-based ATS is fast and auditable; LLM adds semantic understanding; project score validates claims with GitHub/demo evidence. Final score = average of all three.
 
 ---
 
@@ -228,3 +259,46 @@ This is Day 3 of the “30 Days, 30 Agents” journey. Star the repo ⭐ and sha
 <a href="#-usage"><img src="https://img.shields.io/badge/Run-▶️-brightgreen?style=for-the-badge" /></a>
 
 </div>
+
+
+
+
+                    ┌─────────────────────────────────────────┐
+                    │              ui/app.py                   │
+                    │  Inputs: JD, files, checkboxes, weights  │
+                    └──────────────────┬──────────────────────┘
+                                       │
+                         ProcessingOptions + UploadedFile
+                                       │
+                                       ▼
+                    ┌─────────────────────────────────────────┐
+                    │           resume_parser.py               │
+                    │  UploadedFile → str (resume_text)        │
+                    └──────────────────┬──────────────────────┘
+                                       │ resume_text: str
+                                       ▼
+                    ┌─────────────────────────────────────────┐
+                    │              pipeline.py                 │
+                    │                                          │
+                    │  resume_text ──→ email_extractor.py      │
+                    │              ──→ llm/client.py           │
+                    │              ──→ scoring/ats.py          │
+                    │              ──→ scoring/project.py      │
+                    │              ──→ integrations/github.py  │
+                    │                                          │
+                    │  Output: ScoreBreakdown                  │
+                    └──────────────────┬──────────────────────┘
+                                       │
+                         .to_display_row() → dict
+                                       │
+                                       ▼
+                    ┌─────────────────────────────────────────┐
+                    │         pandas DataFrame                 │
+                    │  st.session_state["results_df"]          │
+                    └──────────────────┬──────────────────────┘
+                                       │
+                                       ▼
+                    ┌─────────────────────────────────────────┐
+                    │            ui/results.py                 │
+                    │  Table → Cutoff → Emails → Brevo send   │
+                    └─────────────────────────────────────────┘
